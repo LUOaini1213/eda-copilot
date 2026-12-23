@@ -146,5 +146,80 @@ class ReviewProbes(unittest.TestCase):
         self.assertStops("我的 sky130 设计 setup wns 多少", "RUN_OUT_OF_SCOPE")
 
 
+class RunQuestionsVersusDocQuestions(unittest.TestCase):
+    """"explain" / "what does" / "what is <identifier>" open both kinds of question.
+
+    The first version of the English doc patterns sent every one of them to the
+    docs, so "explain the setup wns of the gcd run" cited a README. The rule now:
+    naming a run plus a metric makes it a run question, unless the question is
+    about a command, an option or the meaning of a word.
+    None of these come from eval/heldout_cases.json.
+    """
+
+    RUN_ANSWERS = (
+        ("explain the setup wns of the gcd run", "6_finish.rpt :: 2-10", "wns max -0.16"),
+        ("explain gcd setup wns", "6_finish.rpt :: 2-10", "wns max -0.16"),
+        ("what does the gcd run report for setup tns", "6_finish.rpt :: 2-10", "tns max -7.18"),
+        ("what does nangate45/gcd report for setup tns", "6_finish.rpt :: 2-10", "tns max -7.18"),
+        ("how does the gcd run do on setup wns", "6_finish.rpt :: 2-10", "wns max -0.16"),
+        ("what does the gcd run do on setup wns", "6_finish.rpt :: 2-10", "wns max -0.16"),
+        ("how much is the setup wns of the gcd run", "6_finish.rpt :: 2-10", "wns max -0.16"),
+        ("explain the hold wns of the gcd run", "6_report.json", "finish__timing__hold__ws"),
+        ("what does the gcd run report for clock skew", "6_finish.rpt", "setup skew"),
+        ("explain the utilization of the gcd run", "", "utilization"),
+        ("what is worst_slack for setup in the gcd run", "6_finish.rpt :: 12-21",
+         "worst slack max -0.16"),
+        ("what is die_area in the gcd run", "", "die area"),
+    )
+
+    def test_run_questions_cite_the_run_however_they_are_phrased(self):
+        for q, cite, needle in self.RUN_ANSWERS:
+            with self.subTest(q=q):
+                result = ask(q)
+                self.assertFalse(result["hitl"], result["hitl_code"])
+                self.assertTrue(result["hits"][0]["cite"].startswith("run_nangate45_gcd/" + cite),
+                                result["hits"][0]["cite"])
+                self.assertIn(needle, _cited_text(result).lower())
+
+    def test_the_same_phrasings_still_go_through_the_result_guards(self):
+        for q, code in (("explain the wns of the gcd run", "MISSING_CORNER"),
+                        ("explain the area of the gcd run", "AMBIGUOUS_METRIC"),
+                        ("explain the setup wns of the ibex run", "RUN_OUT_OF_SCOPE"),
+                        ("explain the setup wns of ibex", "RUN_OUT_OF_SCOPE"),
+                        ("explain the setup wns of the run", "RUN_OUT_OF_SCOPE"),
+                        ("explain the setup wns of the foo gcd run", "RUN_OUT_OF_SCOPE"),
+                        ("what does the sky130/gcd run report for setup tns", "RUN_OUT_OF_SCOPE"),
+                        ("what does my run report for setup wns", "RUN_OUT_OF_SCOPE")):
+            with self.subTest(q=q):
+                result = ask(q)
+                self.assertEqual(result["hitl_code"], code, result["hits"][:1])
+                self.assertEqual(result["hits"], [])
+
+    def test_doc_questions_stay_doc_questions(self):
+        rsz, cts = "openroad_docs/rsz_README.md", "openroad_docs/cts_README.md"
+        for q, cite in (
+                # no run named
+                ("what is repair_timing", rsz),
+                ("what is setup_slack_margin", "orfs_scripts/global_route.tcl"),
+                ("explain how repair_timing reduces tns", rsz),
+                ("what does report_wns do", "orfs_scripts/report_metrics.tcl"),
+                ("explain the skew option of clock_tree_synthesis", cts),
+                # a metric and the run or design are named, but a command or a how-to is asked
+                ("what is repair_timing in the gcd run", rsz),
+                ("explain how repair_timing reduces tns in gcd", rsz),
+                ("what does repair_timing do to setup slack in the gcd run", rsz),
+                ("which command reports the setup wns in gcd", rsz),
+                ("how to set the die area for the gcd design", "openroad_docs/ifp_README.md"),
+                ("how do I improve the setup wns of the gcd run", "openroad_docs/"),
+                # another platform is named
+                ("explain how cts reduces skew on asap7", cts),
+                ("how to fix setup violations with repair_timing on sky130", rsz)):
+            with self.subTest(q=q):
+                result = ask(q)
+                self.assertFalse(result["hitl"], result["hitl_code"])
+                self.assertTrue(result["hits"][0]["cite"].startswith(cite),
+                                result["hits"][0]["cite"])
+
+
 if __name__ == "__main__":
     unittest.main()

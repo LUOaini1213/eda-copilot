@@ -96,7 +96,8 @@ def _known_run(question: str) -> bool:
         return False
     # Also recognize whitespace-qualified identities, including unseen PDK names.
     for qualifier in re.findall(rf"\b({_IDENT})\s+gcd\b", question, re.I):
-        if qualifier.lower() not in {"nangate45", "run", "design", "the", "for", "of"}:
+        if qualifier.lower() not in {"nangate45", "run", "design", "the", "for", "of",
+                                     "in", "on", "from", "does", "did", "is", "explain"}:
             return False
     for label, value in re.findall(
             rf"\b(platform|pdk|design|variant|run_id)\s*[:=]\s*({_IDENT})", question, re.I):
@@ -136,11 +137,45 @@ _DOC_Q = re.compile(
     r"会报(告)?哪些|支持哪些|为什么要|为什么放在|什么条件下|什么时候执行|"
     # 英文问法。只收「问命令 / 选项 / 用法」的句式；"what is the wns" 这种问数值的
     # 不算文档题，仍要过 setup/hold 护栏。
-    r"\bwhat\s+does\b|\bhow\s+(?:to|do|does|can|should)\b|"
+    r"\bhow\s+(?:to|do|can|should)\b|\bwhat\s+does\b(?:(?!\brun\b)[^?])*\bdo\b|"
     r"\bwhich\s+(?:command|option|parameter|flag|variable|argument|algorithm|module)s?\b|"
     r"\bwhat\s+(?:commands|options|parameters|flags|arguments|algorithm)\b|"
-    r"\bwhat\s+is\s+(?:the\s+)?(?:purpose|meaning|definition|role)\b|"
-    r"\bwhat\s+is\s+[a-z]+_[a-z0-9_]+|\bexplain\b|\blist\s+(?:the|all|of)\b", re.I)
+    r"\bwhat\s+is\s+(?:the\s+)?(?:purpose|meaning|definition|role)\b", re.I)
+
+# 这几个英文开头两边都用：explain repair_timing 问文档，explain the setup wns of
+# the gcd run 问数值。单看句式判不了，所以要让位给 _asks_run_metric。
+_DOC_Q_OPEN = re.compile(
+    r"\bwhat\s+does\b|\bhow\s+does\b|\bwhat\s+is\s+[a-z]+_[a-z0-9_]+|"
+    r"\bexplain\b|\blist\s+(?:the|all|of)\b", re.I)
+
+# 名词用法的 run（the gcd run / this run）；how to run cts 里的动词不算。
+_RUN_NOUN = re.compile(r"\b(?:the|this|that|my|our|your|a)\s+(?:[\w./-]+\s+){0,3}?(?<!to )run\b", re.I)
+# 指标词，也认标识符里的（setup_violation_count、finish__timing__setup__tns）；
+# 但动词开头的是命令名（report_wns、repair_timing），先去掉再找。
+_VERB_COMMAND = re.compile(r"(?<![A-Za-z0-9_])(?:report|repair|set|get|check)_\w+", re.I)
+_RUN_METRIC = re.compile(
+    r"(?<![A-Za-z0-9])(?:wns|tns|slack|skew|timing|drc|violations?|area|utilization|instances?|"
+    r"fmax|wirelength|power(?!\s+(?:grid|delivery|network|domain)))(?![A-Za-z0-9])", re.I)
+# 问的是命令 / 选项 / 词义本身
+_DOC_OBJECT = re.compile(
+    r"\b(?:commands?|options?|parameters?|flags?|variables?|arguments?|algorithms?|modules?|means?)\b", re.I)
+_COMMAND_NAME = re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])", re.I)
+
+
+def _asks_run_metric(question: str) -> bool:
+    """点名了某次运行 + 一个指标，就是问那次运行的结果，不管是不是 explain / what does 开头。
+
+    只写设计名（gcd / ibex）也算点名，但同一句里还写了命令名时不算：
+    「explain how repair_timing reduces tns in gcd」问的是命令。
+    """
+    if not _RUN_METRIC.search(_VERB_COMMAND.sub(" ", question)) or _DOC_OBJECT.search(question):
+        return False
+    if _RUN_NOUN.search(question):
+        return True
+    # 工艺名（asap7 / sky130）不是设计名：「explain how cts reduces skew on asap7」问的是文档
+    names_design = KNOWN_RUN.search(question) or OTHER_DESIGN.search(_PLATFORM_NAME.sub(" ", question))
+    return bool(names_design) and not _COMMAND_NAME.search(question)
+
 
 _AMBIG_METRIC = re.compile(r"时序(好|怎么样|如何)|面积(多大|大不大)|性能(怎么样|好不好)|质量(怎么样|好不好)", re.I)
 # 「面积是多少」同样有 die / core / 实例 三套；带了限定词才不算歧义
@@ -169,7 +204,8 @@ def parse(question: str, force: bool = False) -> Intent:
         it.hitl_reason = reason
         return True
 
-    doc_q = bool(_DOC_Q.search(q))
+    run_metric = _asks_run_metric(q)
+    doc_q = bool(_DOC_Q.search(q)) or (bool(_DOC_Q_OPEN.search(q)) and not run_metric)
     it.notes.append("doc_q" if doc_q else "result_q")
 
     if _OUT_OF_SCOPE.search(q):
@@ -197,7 +233,7 @@ def parse(question: str, force: bool = False) -> Intent:
 
     # 问具体数值：本库有且只有 nangate45/gcd base 这一次运行。
     # 问的是这次 -> 可以答；问的是别的设计 / 没指明是哪次 -> 停。
-    if _NEEDS_RUN.search(q) or (not doc_q and _RUN_REFERENCE.search(q)):
+    if _NEEDS_RUN.search(q) or (not doc_q and (run_metric or _RUN_REFERENCE.search(q))):
         # force 模式下上面已经记过一次同样的猜测，这里不重复记账
         already = not doc_q and other_run
         if (other_run or not _known_run(q)) and not already:
@@ -239,7 +275,9 @@ def parse(question: str, force: bool = False) -> Intent:
                     return it
                 it.check_type = "setup"
 
-        if it.stage is None and re.search(r"报告|report|metric|指标|参数|怎么设|怎么调", q, re.I):
+        # 点名了运行和指标的，按 finish 报告答（和「gcd 的 setup tns 是多少」一致），
+        # 不能因为句子里有动词 report 就再要一次阶段
+        if it.stage is None and not run_metric and re.search(r"报告|report|metric|指标|参数|怎么设|怎么调", q, re.I):
             if guard("MISSING_STAGE", "请说清是哪一步：floorplan / place / cts / route / synth。"):
                 return it
             it.stage = "floorplan"
