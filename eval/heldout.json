@@ -143,7 +143,7 @@
       "expect": "answer",
       "pass": false,
       "hitl_code": "",
-      "top_cite": "orfs_scripts/floorplan.tcl :: 69-91"
+      "top_cite": "run_nangate45_gcd/2_1_floorplan.log :: 197-206"
     },
     {
       "id": "H18",

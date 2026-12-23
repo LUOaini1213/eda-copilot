@@ -166,6 +166,7 @@ class RunQuestionsVersusDocQuestions(unittest.TestCase):
         ("how much is the setup wns of the gcd run", "6_finish.rpt :: 2-10", "wns max -0.16"),
         ("explain the hold wns of the gcd run", "6_report.json", "finish__timing__hold__ws"),
         ("what does the gcd run report for clock skew", "6_finish.rpt", "setup skew"),
+        # right source, but the floorplan-stage value (README section 6 says so)
         ("explain the utilization of the gcd run", "", "utilization"),
         ("what is worst_slack for setup in the gcd run", "6_finish.rpt :: 12-21",
          "worst slack max -0.16"),
@@ -204,11 +205,14 @@ class RunQuestionsVersusDocQuestions(unittest.TestCase):
                 ("explain how repair_timing reduces tns", rsz),
                 ("what does report_wns do", "orfs_scripts/report_metrics.tcl"),
                 ("explain the skew option of clock_tree_synthesis", cts),
+                # "run" as a verb does not name one
+                ("explain the steps to run repair_timing for setup slack", rsz),
                 # a metric and the run or design are named, but a command or a how-to is asked
                 ("what is repair_timing in the gcd run", rsz),
                 ("explain how repair_timing reduces tns in gcd", rsz),
                 ("what does repair_timing do to setup slack in the gcd run", rsz),
                 ("which command reports the setup wns in gcd", rsz),
+                ("explain the skew option of clock_tree_synthesis in the gcd run", cts),
                 ("how to set the die area for the gcd design", "openroad_docs/ifp_README.md"),
                 ("how do I improve the setup wns of the gcd run", "openroad_docs/"),
                 # another platform is named

@@ -11,7 +11,7 @@ or hold? which run?), it stops with one of 7 reason codes: 12/12 stop cases stop
 with the right code, Hit@5 22/23 on 23 retrieval cases; with the guard off, all 12
 are answered *with citations*, which is why the guard exists.
 **Limits** — one small run with default parameters; all 35 cases are author-written
-and the guard was tuned on them. On 20 probes written after the last guard change it
+and the guard was tuned on them. On 20 probes kept out of guard tuning it
 gets 14/20, and 3 of the 6 misses cite the wrong passage (§6).
 
 在开源数字后端流程（OpenROAD / ORFS）的**真实脚本与文档**上做的问答系统。
@@ -121,6 +121,11 @@ EDA 流程问答有一个特别的失败模式：**问题看起来有答案，�
 「`repair_timing` 有哪些 sequence 取值」问的是文档，不是我这次跑出来的数，
 不该因为句子里有 "timing" 就被要求先说 setup/hold。这条是**评测逼出来的**（见 §5）。
 
+英文的 `explain` / `what does` / `how does` / `what is <标识符>` / `list the` 两边都用，单看句式分不开。规则是：
+**同一句里点名了某次运行、又点名了指标，就按问结果处理**；问命令、选项或词义的除外。
+所以 `explain the setup wns of the gcd run` 引 `6_finish.rpt`，
+`explain how repair_timing reduces tns` 引 rsz 文档。
+
 ## 4. 评测结果
 
 ### 4.1 检索（23 题，人工标注期望出处）
@@ -204,6 +209,8 @@ gcd 的面积，还带着行号。
    → 修法：增加文档/定义类问题识别，这类问题跳过面向结果的护栏。
    这个识别起初只认中文问法，英文的 `what does repair_timing do` 照样被拦；
    2026-11-03 的外部复审发现后补上了英文句式（回归在 `tests/test_evidence_boundaries.py` 的 `ReviewProbes`）。
+   那次补得过宽：`explain the setup wns of the gcd run` 也被当成文档题，引到了模块 README。
+   2026-12-23 按 §3 的规则改回，两个方向的回归在同一文件的 `RunQuestionsVersusDocQuestions`。
 2. **`#25` 原因码判错。**「上次那个 run 的 skew 怎么样」报成 `UNDEFINED_TERM`（因为「怎么样」），
    应该是更具体的 `RELATIVE_RUN`。
    → 修法：护栏按「具体 → 笼统」重排优先级。
@@ -228,13 +235,24 @@ gcd 的面积，还带着行号。
 - 回答由**检索到的原文片段 + 出处**组装，**不接大模型生成**：`eda_copilot/` 里
   没有任何模型调用，也不读 API key，因此不存在可以打开的生成开关。
 - 检索评测的 23 条期望出处是**我自己标的**，不是公开基准。
-- **留出探针：14/20。**[`eval/heldout_cases.json`](eval/heldout_cases.json) 的 20 条是在最后一次改护栏之后写的，
-  跑过一次，没有为它们改代码（`python eval/heldout.py --check` 在 CI 里比对 `eval/heldout.json`）。
+- **留出探针：14/20。**[`eval/heldout_cases.json`](eval/heldout_cases.json) 的 20 条是在 2026-11-03 改完护栏之后写的，
+  没有为它们改过代码。2026-12-23 又改了一次护栏（§3 的英文问法规则），规则定稿并提交后才重跑，
+  分数没变，没过的也还是这 6 条（`python eval/heldout.py --check` 在 CI 里比对 `eval/heldout.json`）。
   没过的 6 条：3 条带着错的出处作答（`H10` 详细布局的问题引了全局布局文档；`H17` gcd 的 die area
-  引了 `floorplan.tcl` 脚本而不是运行结果；`H20` 英文问 gcd 的 setup tns 引了 floorplan 阶段的指标），
+  引了 floorplan 日志里的利用率，不是 die area 那一行；`H20` 英文问 gcd 的 setup tns 引了 floorplan 阶段的指标），
   1 条误拦（`H12` 问 repair_design 和 repair_timing 的区别被要求先说 setup/hold），
   1 条原因码不对（`H6` DRAM 灵敏放大器停住了，但报的是缺阶段而不是库外），
   1 条无命中（`H14` 纯中文「电源网络」）。这 20 条同样是我写的，n=20，只能说明问题还在，不能当准确率。
+- **问 gcd 运行时，引到的可能是较早阶段的数。**语料里每个阶段都有自己的 TNS 和利用率，检索不保证取最终值：
+  `explain the utilization of the gcd run` 引的是 floorplan 日志的 65%，最终是 88%；
+  `how much is the setup tns of the gcd run` 引的是 floorplan 的 −6.04，最终是 −7.18。
+  看出处里的文件名前缀（`2_` 是 floorplan，`6_` 是最终）；问句里写上 `finish` 会好一些，
+  例如 `explain the finish utilization of the gcd run` 引的是 `6_report.json`（写 `final` 没用）。
+- **还会误拦或误判的问法**（前三条停住不答；最后一条答了，但引错了地方）：
+  问用法时顺带写了别的工艺，又没用 `how to` / `how do` 这类句式，会被当成问那次运行，
+  例如 `how is cts run on sky130`、`在 sky130 上怎么跑 cts`；
+  `what is timing_repair_buffer area in the gcd run` 因为标识符里有 timing 被要求先说 setup/hold；
+  中文的 `gcd 的 setup tns 是什么` 仍按文档题处理，引 rsz 文档，要问数值请写「是多少」。
 - 2026-11-03 的复审问题（另一个设计的名字、英文文档问法、单写 `place`、gcd 的利用率 / 实例数 / hold 值）
   先写成 `ReviewProbes` 测试、在 `bd6d40a` 上失败，再改护栏让它们通过——所以它们现在是回归测试，不是留出评测。
 - 语料是英文。纯中文问题只靠问句里夹带的英文命令名或术语命中；`eda_copilot/answer.py` 的
@@ -255,12 +273,13 @@ eval/
   cases.json    35 条用例（23 检索 + 12 停问）
   run_eval.py   Hit@k / MRR / 停问准确率，三种检索器各跑一遍；`--check` 与已提交产物比对
   ablation.py   关掉护栏的对照实验 + 危害分级；`--check` 与已提交产物比对
-  heldout_cases.json / heldout.py   20 条改完护栏后才写的留出探针；`--check` 与 heldout.json 比对
+  heldout_cases.json / heldout.py   20 条没有用来调护栏的留出探针；`--check` 与 heldout.json 比对
 tests/
   test_guard.py               12 条停问逐条断言原因码；23 条文档题不得被拦；force 模式必带出处与猜测记录
   test_eval_reproduces.py     eval/results.json 与 eval/ablation.json 必须等于一次新跑
   test_evidence_boundaries.py 跳出自标用例集的回归：8 个伪造 run 身份 x 2 种问法必须 RUN_OUT_OF_SCOPE；
-                              三种检索模式下无词法证据必须 NO_EVIDENCE；ReviewProbes 是 2026-11-03 复审的回归
+                              三种检索模式下无词法证据必须 NO_EVIDENCE；ReviewProbes 是 2026-11-03 复审的回归；
+                              RunQuestionsVersusDocQuestions 钉住英文问法里「问运行」和「问文档」两个方向
   test_readme_numbers.py      本 README 里的每个数字，都必须能从语料与 eval 产物当场回算出来
 docs/
   PRD.md        一页 PRD：验收标准、v1 与当前状态快照、不做的取舍

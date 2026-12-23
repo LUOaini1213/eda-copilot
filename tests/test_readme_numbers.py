@@ -148,9 +148,9 @@ class ReadmeNumbers(unittest.TestCase):
     def test_the_held_out_numbers_match_the_committed_run(self):
         passed = HELDOUT["passed"]
         n_pass, n_all = (int(x) for x in passed.split("/"))
-        self.assertEqual(self.one(r"guard change it\s+gets (\d+/\d+)"), passed)
+        self.assertEqual(self.one(r"kept out of guard tuning it\s+gets (\d+/\d+)"), passed)
         self.assertEqual(self.one(r"\*\*留出探针：(\d+/\d+)。\*\*"), passed)
-        self.assertEqual(self.one(r"On (\d+) probes written after", int), n_all)
+        self.assertEqual(self.one(r"On (\d+) probes kept out of", int), n_all)
         cited_wrong = [r["id"] for r in HELDOUT["rows"] if not r["pass"] and r["top_cite"]]
         k, misses = re.search(r"(\d+) of the (\d+) misses cite the wrong passage", README).groups()
         self.assertEqual((int(k), int(misses)), (len(cited_wrong), n_all - n_pass))
@@ -167,6 +167,33 @@ class ReadmeNumbers(unittest.TestCase):
         n, words = re.search(r"`ZH_TERMS` 只补了 (\d+) 个一对一的词（([^）]+)）", README).groups()
         self.assertEqual(int(n), len(ZH_TERMS))
         self.assertEqual(words.split("、"), [zh for zh, _ in ZH_TERMS])
+
+    # ---- the limits that name a question ---------------------------------
+    def test_the_known_wrong_answers_the_readme_lists_still_behave_as_it_says(self):
+        section = self.section("**问 gcd 运行时，引到的可能是较早阶段的数。**", "- 2026-11-03 的复审问题")
+        stage_log = (RUN / "2_1_floorplan.log").read_text(encoding="utf-8")
+        stage = json.loads((RUN / "2_1_floorplan.json").read_text(encoding="utf-8"))
+        util = self.one(r"floorplan 日志的 (\d+)%", int, section)
+        self.assertIn(f"um^2 {util}% utilization", stage_log)
+        self.assertEqual(self.one(r"65%，最终是 (\d+)%", int, section),
+                         round(100 * REPORT["finish__design__instance__utilization"]))
+        early, final = re.search(r"floorplan 的 −([\d.]+)，最终是 −([\d.]+)", section).groups()
+        self.assertEqual(-float(early), round(stage["floorplan__timing__setup__tns"], 2))
+        self.assertEqual(-float(final), round(REPORT["finish__timing__setup__tns"], 2))
+        for question, code, cite in (
+                ("explain the utilization of the gcd run", "", "run_nangate45_gcd/2_1_floorplan.log"),
+                ("how much is the setup tns of the gcd run", "", "run_nangate45_gcd/2_1_floorplan.json"),
+                ("explain the finish utilization of the gcd run", "", "run_nangate45_gcd/6_report.json"),
+                ("how is cts run on sky130", "RUN_OUT_OF_SCOPE", None),
+                ("在 sky130 上怎么跑 cts", "RUN_OUT_OF_SCOPE", None),
+                ("what is timing_repair_buffer area in the gcd run", "MISSING_CORNER", None),
+                ("gcd 的 setup tns 是什么", "", "openroad_docs/rsz_README.md")):
+            with self.subTest(q=question):
+                self.assertIn(f"`{question}`", section)
+                result = ask(question)
+                self.assertEqual(result["hitl_code"], code)
+                if cite:
+                    self.assertTrue(result["hits"][0]["cite"].startswith(cite))
 
     # ---- the demo on the first screen -----------------------------------
     def test_the_cli_demo_prints_what_the_code_prints(self):

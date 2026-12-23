@@ -2,8 +2,9 @@
 """Held-out guard + retrieval probes (eval/heldout_cases.json).
 
 The 35 cases in eval/cases.json are the ones the guard rules were written
-against. These 20 were written afterwards and the code was not changed to make
-them pass, so the pass count here is the closest thing this repo has to an
+against. These 20 were written after the 2026-11-03 guard change and the code
+was never changed to make them pass; the 2026-12-23 guard change was committed
+before they were re-run (still 14/20, same six misses). So the pass count here is the closest thing this repo has to an
 out-of-sample number. It is still author-written and small (n=20).
 
   python eval/heldout.py          run, print, write eval/heldout.json
